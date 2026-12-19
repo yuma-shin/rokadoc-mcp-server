@@ -710,6 +710,20 @@ describe(`${DOCKER_WORKFLOW_PATH}: 非回帰ガード（要件7.1 / 7.2 / 7.5 / 
     }
   });
 
+  it("Docker の安定版タグで npm ci の前にバージョンを同期する", () => {
+    const steps = stepsOfJob(dockerWorkflow, "test", DOCKER_WORKFLOW_PATH);
+    const syncStep = steps.find(
+      (step) => step.label === "Sync package and lockfile versions for stable tags",
+    );
+    expect(syncStep?.ifCondition).toBe("startsWith(github.ref, 'refs/tags/v')");
+    expect(syncStep?.run).toContain(
+      'npm version "${tag#v}" --no-git-tag-version --allow-same-version --ignore-scripts',
+    );
+    expect(syncStep?.index).toBeLessThan(
+      steps.findIndex((step) => step.run === "npm ci"),
+    );
+  });
+
   it("docker/metadata-action の tags に4定義が存在する", () => {
     const jobs = asRecord(
       dockerWorkflow.jobs,
