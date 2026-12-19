@@ -8,6 +8,7 @@ on:
     tags: ["v*.*.*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: publish-npm-${{ github.ref }}
@@ -21,6 +22,7 @@ permissions:
 
 jobs:
   publish:
+    name: npm build and publish
     runs-on: ubuntu-latest
     timeout-minutes: 30 # 要件4-2
     env:
@@ -28,7 +30,7 @@ jobs:
       SCOPED_PACKAGE_NAME: "@yuma-shin/rokadoc-mcp-server"
       NPM_REGISTRY: https://registry.npmjs.org
       GHP_REGISTRY: https://npm.pkg.github.com
-      IS_RELEASE_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+      IS_RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -59,6 +61,14 @@ jobs:
           # ${TAG#v} は先頭の v を1個だけ除去する（## ではない）
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
           echo "Package_Version=${TAG#v}（Release_Tag=${TAG}）"
+
+      - name: Sync package and lockfile versions
+        if: env.IS_RELEASE_TAG == 'true'
+        env:
+          PACKAGE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          echo "Previous Package_Version=$(node -p 'require("./package.json").version')"
+          npm version "$PACKAGE_VERSION" --no-git-tag-version --allow-same-version --ignore-scripts
 
       - run: npm ci
 
@@ -109,12 +119,6 @@ jobs:
           fi
           echo "NPM_Readme 検証OK: ${NPM_README}（$(wc -c < "${NPM_README}") バイト）"
 
-      # --- Package_Version の書き換え（要件6.1 / 6.5）---
-      # 書き換え前後の値はスクリプトが標準出力へ出す。
-      # コミット・タグ作成・push は行わない（permissions は contents: read）。
-      - name: Set Package_Version in workspace manifest
-        if: env.IS_RELEASE_TAG == 'true'
-        run: node scripts/set-package-field.mjs version "${{ steps.version.outputs.version }}"
       # --- Registry_Publish_Step 1: 公開npmレジストリ（要件4.4〜4.12 / 5.1）---
       # このステップは失敗してもジョブを中断しない。結果を NPM_RESULT へ記録して
       # 常に exit 0 で終わることで、Step 2（GitHub Packages）が Step 1 の結果に
@@ -457,7 +461,7 @@ jobs:
           exit 0
       # --- ワークスペース復元（要件5.3 / 9.9）---
       # if: always() により、公開処理の成否・スキップ・前段ステップの中断に関わらず必ず実行する。
-      # 復元対象は Package_Manifest の version（タスク5.2）と name（Step 2）の書き換え、
+      # 復元対象は package.json と package-lock.json の version、package.json の name（Step 2）、
       # および Package_Prepack_Process による README.md の差し替えである。
       # いずれの復元も失敗をジョブの失敗にしない（|| true）。終了コードの決定は
       # 次の集約ステップだけが行う。コミット・タグ作成・pushは行わない。

@@ -414,6 +414,14 @@ describe(`${NPM_WORKFLOW_PATH}: トリガー定義（要件4.1 / 4.8 / 7.5）`, 
   it.each(cases)("%s が %j と厳密一致する", (path, expected) => {
     expect(getPath(npmWorkflow, path)).toEqual(expected);
   });
+
+  it("タグを指定した workflow_dispatch で npm の公開ステップを実行できる", () => {
+    expect(getPath(npmWorkflow, "on.workflow_dispatch")).toBeNull();
+    expect(getPath(npmWorkflow, "jobs.publish.name")).toBe("npm build and publish");
+    expect(getPath(npmWorkflow, "jobs.publish.env.IS_RELEASE_TAG")).toBe(
+      "${{ startsWith(github.ref, 'refs/tags/v') }}",
+    );
+  });
 });
 
 describe(`${NPM_WORKFLOW_PATH}: permissions（要件4.6 / 5.4 / 6.2）`, () => {
@@ -617,6 +625,18 @@ describe(`${NPM_WORKFLOW_PATH}: provenance とバージョン導出（要件4.6 
     );
     expect([...referenced]).toEqual(["version"]);
   });
+
+  it("リリースタグのバージョンを npm ci の前に両マニフェストへ反映する", () => {
+    const versionStep = stepByNameFragment("Validate Release_Tag");
+    const syncStep = stepByNameFragment("Sync package and lockfile versions");
+    expect(npmSteps.indexOf(versionStep)).toBeLessThan(npmSteps.indexOf(syncStep));
+    expect(npmSteps.indexOf(syncStep)).toBeLessThan(npmSteps.indexOf(installStep));
+    expect(syncStep.ifCondition).toBe("env.IS_RELEASE_TAG == 'true'");
+    expect(syncStep.env.PACKAGE_VERSION).toBe("${{ steps.version.outputs.version }}");
+    expect(runCommandLines(syncStep)).toContain(
+      'npm version "$PACKAGE_VERSION" --no-git-tag-version --allow-same-version --ignore-scripts',
+    );
+  });
 });
 
 describe(`${NPM_WORKFLOW_PATH}: 静的禁止検査（要件4.5 / 5.4 / 5.8 / 6.2 / 7.6）`, () => {
@@ -679,6 +699,15 @@ describe(`${DOCKER_WORKFLOW_PATH}: 非回帰ガード（要件7.1 / 7.2 / 7.5 / 
 
   it.each(triggerCases)("%s が %j と厳密一致する", (path, expected) => {
     expect(getPath(dockerWorkflow, path)).toEqual(expected);
+  });
+
+  it("タグを指定した workflow_dispatch で Docker の公開ジョブを実行できる", () => {
+    expect(getPath(dockerWorkflow, "on.workflow_dispatch")).toBeNull();
+    for (const job of ["build", "publish"]) {
+      expect(getPath(dockerWorkflow, `jobs.${job}.if`)).toBe(
+        "startsWith(github.ref, 'refs/tags/v')",
+      );
+    }
   });
 
   it("docker/metadata-action の tags に4定義が存在する", () => {

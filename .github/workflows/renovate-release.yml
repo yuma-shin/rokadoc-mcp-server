@@ -1,0 +1,112 @@
+name: Release Renovate Updates
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  release:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: renovate-release
+      queue: max
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag the merge, publish packages and create a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -euo pipefail
+
+          git merge-base --is-ancestor "$MERGE_SHA" HEAD
+
+          # Use the same stable tag format as publish-npm.yml.
+          stable_tag='^v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$'
+          latest_tag=''
+          tags=$(git tag --list 'v*' --sort=-version:refname)
+          while IFS= read -r candidate; do
+            if [[ "$candidate" =~ $stable_tag ]]; then
+              latest_tag="$candidate"
+              break
+            fi
+          done <<< "$tags"
+
+          if [[ -n "$latest_tag" ]] && git merge-base --is-ancestor "$MERGE_SHA" "$latest_tag"; then
+            if [[ $(git rev-parse "${latest_tag}^{commit}") != "$MERGE_SHA" ]]; then
+              echo "The merge is already included in $latest_tag."
+              exit 0
+            fi
+            tag="$latest_tag"
+          else
+            if [[ -z "$latest_tag" ]]; then
+              version=$(git show "$MERGE_SHA:package.json" | jq -er .version)
+              latest_tag="v$version"
+            fi
+            if [[ ! "$latest_tag" =~ $stable_tag ]]; then
+              echo "::error::Cannot derive a stable release version from $latest_tag."
+              exit 1
+            fi
+            tag="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+            if [[ ! "$tag" =~ $stable_tag ]]; then
+              echo "::error::Next patch tag $tag is outside the supported version range."
+              exit 1
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$MERGE_SHA" --silent
+          fi
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "GitHub Release $tag already exists."
+            exit 0
+          fi
+
+          # Tags created with GITHUB_TOKEN do not trigger push workflows.
+          run_ids=()
+          for workflow in publish.yml publish-npm.yml; do
+            endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow"
+            run_id=$(gh api --method GET "$endpoint/runs" \
+              -f branch="$tag" -f head_sha="$MERGE_SHA" -f event=workflow_dispatch -F per_page=1 \
+              --jq '.workflow_runs[0] | select(.status != "completed" or .conclusion == "success") | .id // empty')
+            if [[ -z "$run_id" ]]; then
+              run_id=$(gh api "$endpoint/dispatches" -f ref="$tag" \
+                -H 'X-GitHub-Api-Version: 2026-03-10' --jq '.workflow_run_id // error("Missing workflow run ID")')
+            fi
+            echo "https://github.com/$GITHUB_REPOSITORY/actions/runs/$run_id"
+            run_ids+=("$run_id")
+          done
+
+          failed=0
+          for run_id in "${run_ids[@]}"; do
+            while :; do
+              conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.conclusion // empty')
+              if [[ -n "$conclusion" ]]; then
+                break
+              fi
+              sleep 15
+            done
+            if [[ "$conclusion" != success ]]; then
+              echo "::error::Publish run $run_id concluded with $conclusion."
+              failed=1
+            fi
+          done
+          if ((failed)); then
+            exit 1
+          fi
+
+          gh release create "$tag" --verify-tag --generate-notes --title "$tag"

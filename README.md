@@ -668,6 +668,19 @@ npm warn EBADENGINE }
 
 npmレジストリのパッケージページに掲載しているnpx中心の導入手順は [NPM.md](NPM.md) を参照してください。環境変数（`ROKADOC_API_KEY` / `ROKADOC_BASE_URL`）、`ROKADOC_BASE_URL` の既定値、Node.js最小バージョン `>=22` は本ドキュメントと同一の値です。
 
+## Renovate の自動マージとリリース
+
+Renovate は `main` 向けの依存関係更新 PR の CI が成功すると、次回の実行時に自動マージします。メジャー更新は手動でマージします。GitHub の `Allow auto-merge` を有効にする必要はありません。
+
+承認待ちを解消し、マージに両方の CI を必須にするには、GitHub の **Settings → Rules → Rulesets** を設定します。
+
+1. `main` 用のルールセットを追加し、**Require status checks to pass** で GitHub Actions の `test`（Build and Publish Docker Image）と `npm build and publish`（Publish NPM Package）を必須にします。**Require branches to be up to date before merging** も有効にして、最新の `main` に対する結果を必須にします。`npm build and publish` はこの変更を含む PR で CI が実行されると選べるようになります。Renovate にもこのルールを適用します。
+2. 既存の **main protect** の Bypass list に Renovate の GitHub App を追加し、**For pull requests only** を選択します。他の PR には承認レビュー 1 件が引き続き必要です。[GitHub のルールセット設定手順](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)
+
+Renovate の PR がマージされると、マージコミットに最新の安定版タグからパッチ番号を 1 つ上げたタグを付けます。Docker Hub、GHCR、npm、GitHub Packages への公開がすべて成功すると、GitHub Release を作成します。公開に失敗した場合は、後続のタグが作られる前に Actions の **Release Renovate Updates** を再実行すると、同じタグで公開を再試行できます。後続のタグにマージコミットが含まれている場合は、そのタグでまとめて公開します。
+
+npm 公開ジョブは、リリースタグのバージョンを `npm ci` の前に作業ディレクトリの `package.json` と `package-lock.json` に反映します。手動でバージョンを更新する必要はありません。
+
 ## ライセンス
 
 MIT
