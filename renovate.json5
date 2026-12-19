@@ -1,5 +1,7 @@
 {
   automerge: true,
+  automergeType: "pr",
+  baseBranchPatterns: ["main"],
   dependencyDashboard: false,
   labels: ["dependencies"],
   minimumReleaseAge: "7 days",
@@ -19,11 +21,6 @@
       pinDigests: true,
     },
     {
-      matchUpdateTypes: ["patch", "minor"],
-      automerge: true,
-      automergeType: "pr",
-    },
-    {
       matchUpdateTypes: ["major"],
       automerge: false,
       prBodyNotes: [
@@ -31,11 +28,12 @@
       ],
     },
   ],
+  platformAutomerge: false,
   prBodyTemplate: "{{{header}}}{{{notes}}}{{{table}}}{{{changelogs}}}",
   prConcurrentLimit: 0,
   prHourlyLimit: 0,
   rangeStrategy: "bump",
-  rebaseWhen: "conflicted",
+  rebaseWhen: "behind-base-branch",
   semanticCommits: "enabled",
   separateMajorMinor: false,
   timezone: "Asia/Tokyo",
