@@ -670,7 +670,7 @@ npmレジストリのパッケージページに掲載しているnpx中心の�
 
 ## Renovate の自動マージとリリース
 
-Renovate は `main` 向けの依存関係更新 PR の CI が成功すると、次回の実行時に自動マージします。メジャー更新は手動でマージします。GitHub の `Allow auto-merge` を有効にする必要はありません。
+Renovate は `main` 向けの依存関係更新 PR の CI が成功すると、次回の実行時に自動マージします。メジャー更新は別の PR に分かれるので、手動でマージします。GitHub の `Allow auto-merge` を有効にする必要はありません。
 
 承認待ちを解消し、マージに両方の CI を必須にするには、GitHub の **Settings → Rules → Rulesets** を設定します。
 

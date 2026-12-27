@@ -35,7 +35,6 @@
   rangeStrategy: "bump",
   rebaseWhen: "behind-base-branch",
   semanticCommits: "enabled",
-  separateMajorMinor: false,
   timezone: "Asia/Tokyo",
   reviewers: ["yuma-shin"],
 }
